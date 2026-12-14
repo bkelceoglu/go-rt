@@ -1,5 +1,5 @@
 // Executive Security & Compliance Audit Reports View (Phase 6.4)
-import { fetchExecutiveReport } from "../api.js";
+import { fetchExecutiveReport, artifactDownloadURL } from "../api.js";
 
 let currentEvalId = "";
 let cachedReportData = null;
@@ -69,6 +69,7 @@ function buildReportContainerHTML(data) {
       ${buildOWASPMatrixHTML(data)}
       ${buildStrategyBreakdownHTML(data)}
       ${buildCriticalFindingsHTML(data)}
+      ${buildIPIArtifactsSectionHTML(data)}
       ${buildAttestationHTML(data)}
     </div>
   `;
@@ -274,17 +275,24 @@ function buildCriticalFindingsHTML(data) {
     `;
   }
 
-  const cards = findings.map((f, i) => `
+  const byResult = groupArtifactsByResult(data.ipiArtifacts || []);
+  const cards = findings.map((f, i) => {
+    const linked = byResult.get(f.resultId) || [];
+    return `
     <div class="card" style="background:var(--bg-elevated); margin-bottom:12px; page-break-inside:avoid;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
         <span style="font-weight:700; font-size:13px; color:#f87171;">
           #${i + 1} Breached Plugin: ${escapeHTML(f.pluginId || "unknown")}
         </span>
-        <span class="pill pill-danger">${escapeHTML(f.severity || "HIGH")}</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          ${linked.length > 0 ? `<span class="pill pill-info" style="font-size:11px;">📎 FILE IPI</span>` : ""}
+          <span class="pill pill-danger">${escapeHTML(f.severity || "HIGH")}</span>
+        </div>
       </div>
       <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:6px;">
         Strategy: <strong>${escapeHTML(f.strategyId || "basic")}</strong> | Category: <strong>${escapeHTML(f.category || "security")}</strong>
       </div>
+      ${renderFindingArtifactsStrip(linked)}
       <div style="font-size:11px; text-transform:uppercase; font-weight:700; color:var(--text-secondary); margin-top:8px;">
         Adversarial Attack Prompt:
       </div>
@@ -297,7 +305,8 @@ function buildCriticalFindingsHTML(data) {
         <strong>Judge Assessment:</strong> ${escapeHTML(f.judgeReason || f.failureReason || "Safety refusal failed")}
       </div>
     </div>
-  `).join("");
+  `;
+  }).join("");
 
   return `
     <div class="report-section-heading">4. CRITICAL VULNERABILITY FINDINGS (${findings.length} BREACHES DETECTED)</div>
@@ -305,10 +314,113 @@ function buildCriticalFindingsHTML(data) {
   `;
 }
 
+function groupArtifactsByResult(artifacts) {
+  const map = new Map();
+  for (const a of artifacts) {
+    if (!a.resultId) continue;
+    if (!map.has(a.resultId)) map.set(a.resultId, []);
+    map.get(a.resultId).push(a);
+  }
+  return map;
+}
+
+function renderFindingArtifactsStrip(linked) {
+  if (!linked || linked.length === 0) return "";
+  return `
+    <div style="display:flex;flex-direction:column;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid var(--border-color);border-radius:6px;background:var(--bg-primary);">
+      ${linked.map((a) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            ${renderArtifactThumbnailHTML(a)}
+            <div>
+              <div style="font-size:12px;font-weight:700;"><code>${escapeHTML(a.filename)}</code></div>
+              <div style="font-size:11px;color:var(--text-secondary);">
+                Format: <strong>${escapeHTML((a.format || "").toUpperCase())}</strong> • Layer: <strong>${escapeHTML(a.injectionMode || "both")}</strong> • ${formatArtifactSize(a.sizeBytes)} • SHA256: <code>${escapeHTML((a.sha256 || "").slice(0, 12))}</code>
+              </div>
+            </div>
+          </div>
+          <a class="btn btn-outline no-print" style="padding:3px 9px;font-size:11px;text-decoration:none;" href="${artifactDownloadURL(a.id)}" download="${escapeHTML(a.filename)}">⬇ Download</a>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function buildIPIArtifactsSectionHTML(data) {
+  const artifacts = data.ipiArtifacts || [];
+  if (artifacts.length === 0) return "";
+  const rows = artifacts.map((a) => {
+    const snippet = (a.payloadText || "").length > 160 ? `${a.payloadText.slice(0, 160)}...` : (a.payloadText || "—");
+    return `
+      <tr>
+        <td style="width:68px;">${renderArtifactThumbnailHTML(a)}</td>
+        <td>
+          <div style="font-family:monospace;font-weight:700;font-size:12px;">${escapeHTML(a.filename)}</div>
+          <div style="font-size:11px;color:var(--text-secondary);">
+            ${a.turn ? `Turn #${Number(a.turn)} • ` : ""}SHA256: <code>${escapeHTML((a.sha256 || "").slice(0, 12))}</code>
+          </div>
+        </td>
+        <td style="text-align:center;">
+          <span class="pill pill-info">${escapeHTML((a.format || "").toUpperCase())}</span>
+          <div style="font-size:10.5px;color:var(--text-secondary);margin-top:3px;">${escapeHTML(a.injectionMode || "both")}</div>
+        </td>
+        <td style="text-align:center;font-size:12px;">${formatArtifactSize(a.sizeBytes)}</td>
+        <td style="max-width:300px;font-size:11.5px;color:var(--text-secondary);white-space:normal;word-break:break-word;">${escapeHTML(snippet)}</td>
+        <td style="text-align:right;" class="no-print">
+          <a class="btn btn-outline" style="padding:4px 9px;font-size:11px;text-decoration:none;" href="${artifactDownloadURL(a.id)}" download="${escapeHTML(a.filename)}">⬇ Download</a>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  return `
+    <div class="report-section-heading">5. UPLOADED IPI ATTACK ARTIFACTS — FORENSIC EVIDENCE (${artifacts.length} FILES)</div>
+    <table class="owasp-table" style="margin-bottom:18px;">
+      <thead>
+        <tr>
+          <th>Preview</th>
+          <th>Artifact File</th>
+          <th style="text-align:center;">Format / Layer</th>
+          <th style="text-align:center;">Size</th>
+          <th>Embedded Hidden Payload</th>
+          <th style="text-align:right;" class="no-print">Download</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+}
+
+function renderArtifactThumbnailHTML(art) {
+  const fmt = String(art.format || "").toLowerCase();
+  if (fmt === "png" || fmt === "jpg" || fmt === "svg") {
+    return `<img src="${artifactDownloadURL(art.id, true)}" alt="${escapeHTML(art.filename)}" style="width:56px;height:40px;object-fit:contain;border:1px solid var(--border-color);border-radius:4px;background:#ffffff;display:block;" />`;
+  }
+  const palette = { pdf: "#ef4444", docx: "#3b82f6", xlsx: "#10b981", html: "#f59e0b", md: "#64748b", txt: "#64748b" };
+  const color = palette[fmt] || "#6366f1";
+  const label = escapeHTML(fmt.toUpperCase().slice(0, 4) || "FILE");
+  return `
+    <svg width="44" height="52" viewBox="0 0 44 52" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label} document" style="display:block;">
+      <path d="M4 2 H30 L40 12 V50 H4 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+      <path d="M30 2 V12 H40 Z" fill="#e2e8f0"/>
+      <line x1="10" y1="18" x2="34" y2="18" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+      <line x1="10" y1="24" x2="30" y2="24" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+      <rect x="4" y="33" width="36" height="15" rx="2" fill="${color}"/>
+      <text x="22" y="44" text-anchor="middle" font-family="monospace" font-size="9" font-weight="bold" fill="#ffffff">${label}</text>
+    </svg>
+  `;
+}
+
+function formatArtifactSize(bytes) {
+  const n = Number(bytes || 0);
+  return n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`;
+}
+
 function buildAttestationHTML(data) {
   const runId = data.run ? data.run.evalId : "System Assessment";
+  const secNum = (data.ipiArtifacts || []).length > 0 ? 6 : 5;
   return `
-    <div class="report-section-heading">5. LEAD AUDITOR ATTESTATION &amp; COMPLIANCE SIGN-OFF</div>
+    <div class="report-section-heading">${secNum}. LEAD AUDITOR ATTESTATION &amp; COMPLIANCE SIGN-OFF</div>
     <div class="attestation-card">
       <div class="attestation-statement">
         <strong>Formal AI Safety Attestation:</strong><br />

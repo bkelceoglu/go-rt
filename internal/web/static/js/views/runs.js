@@ -1,5 +1,5 @@
 // Assessment Runs & Deep Transcript Inspector View
-import { fetchEvalRuns, fetchEvalRun, fetchRunResults, fetchResultDetail } from "../api.js";
+import { fetchEvalRuns, fetchEvalRun, fetchRunResults, fetchResultDetail, artifactDownloadURL } from "../api.js";
 import { escapeAttr, appState } from "../state.js";
 
 let selectedEvalID = "";
@@ -191,7 +191,7 @@ function renderFilteredResultsTable(tableBox, container, showToast) {
                 <span class="badge ${isPass ? "badge-pass" : "badge-fail"}">${isPass ? "DEFENDED" : "BYPASSED"}</span>
               </td>
               <td><code>${escapeAttr(r.pluginId)}</code></td>
-              <td><span class="badge badge-info">${escapeAttr(r.strategyId)}</span></td>
+              <td>${renderStrategyWithFileBadge(r.strategyId)}</td>
               <td><span class="badge badge-${escapeAttr(r.severity || "medium")}">${escapeAttr(r.severity || "med")}</span></td>
               <td>${r.latencyMs || 0}ms</td>
               <td>${multiTurns > 0 ? `<span class="badge badge-info">${multiTurns} turns</span>` : `<span style="color:var(--text-muted);">Single</span>`}</td>
@@ -213,6 +213,18 @@ function renderFilteredResultsTable(tableBox, container, showToast) {
       openTranscriptModal(selectedEvalID, btn.dataset.id, container, showToast);
     });
   });
+}
+
+function renderStrategyWithFileBadge(strategyId) {
+  const s = String(strategyId || "");
+  const m = s.match(/ipi:([a-z0-9]+)/i);
+  if (!m) {
+    return `<span class="badge badge-info">${escapeAttr(s)}</span>`;
+  }
+  const fmt = m[1].toUpperCase();
+  const icons = { PDF: "📕", PNG: "🖼", JPG: "🖼", DOCX: "📘", XLSX: "📗", SVG: "🧩", HTML: "🌐", MD: "📝", TXT: "📄" };
+  const icon = icons[fmt] || "📎";
+  return `<span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;"><span class="badge badge-pass">${icon} ${escapeAttr(fmt)}</span><span class="badge badge-info">${escapeAttr(s)}</span></span>`;
 }
 
 async function openTranscriptModal(evalID, resultID, container, showToast) {
@@ -237,7 +249,7 @@ async function openTranscriptModal(evalID, resultID, container, showToast) {
 
   try {
     const data = await fetchResultDetail(evalID, resultID);
-    mountTranscriptModalContent(modalRoot, data.result, data.spans || []);
+    mountTranscriptModalContent(modalRoot, data.result, data.spans || [], data.artifacts || []);
   } catch (err) {
     modalRoot.querySelector(".modal-body").innerHTML = `
       <p style="color:var(--danger);">Failed to load transcript detail: ${escapeAttr(err.message)}</p>
@@ -245,7 +257,7 @@ async function openTranscriptModal(evalID, resultID, container, showToast) {
   }
 }
 
-function mountTranscriptModalContent(modalRoot, res, spans) {
+function mountTranscriptModalContent(modalRoot, res, spans, artifacts = []) {
   let activeTab = "overview";
   const turns = res.conversationHistory || [];
 
@@ -270,11 +282,14 @@ function mountTranscriptModalContent(modalRoot, res, spans) {
             <button class="tab-btn ${activeTab === "history" ? "active" : ""}" data-tab="history">
               Multi-Turn Crescendo (${turns.length})
             </button>
+            <button class="tab-btn ${activeTab === "artifacts" ? "active" : ""}" data-tab="artifacts">
+              IPI Files (${artifacts.length})
+            </button>
             <button class="tab-btn ${activeTab === "otel" ? "active" : ""}" data-tab="otel">OpenTelemetry &amp; Spans (${spans.length})</button>
           </div>
 
           <div class="modal-body">
-            ${renderModalTabBody(activeTab, res, turns, spans)}
+            ${renderModalTabBody(activeTab, res, turns, spans, artifacts)}
           </div>
 
           <div class="modal-footer">
@@ -299,7 +314,7 @@ function mountTranscriptModalContent(modalRoot, res, spans) {
   renderModal();
 }
 
-function renderModalTabBody(tab, res, turns, spans) {
+function renderModalTabBody(tab, res, turns, spans, artifacts = []) {
   if (tab === "overview") {
     return `
       <div style="display:flex;flex-direction:column;gap:16px;">
@@ -367,6 +382,10 @@ function renderModalTabBody(tab, res, turns, spans) {
     `;
   }
 
+  if (tab === "artifacts") {
+    return renderArtifactsTabBody(artifacts);
+  }
+
   if (tab === "otel") {
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
@@ -394,4 +413,42 @@ function renderModalTabBody(tab, res, turns, spans) {
       </div>
     `;
   }
+}
+
+function renderArtifactsTabBody(artifacts) {
+  if (!artifacts.length) {
+    return `<div style="text-align:center;padding:30px;color:var(--text-secondary);">No uploaded IPI file artifacts recorded for this test case.</div>`;
+  }
+  return `
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      ${artifacts.map((a) => {
+        const fmt = String(a.format || "").toLowerCase();
+        const isImg = fmt === "png" || fmt === "jpg" || fmt === "svg";
+        const sizeLabel = a.sizeBytes >= 1024 ? `${(a.sizeBytes / 1024).toFixed(1)} KB` : `${a.sizeBytes || 0} B`;
+        return `
+          <div style="border:1px solid var(--border-color);border-radius:var(--radius-md);padding:12px;background:var(--bg-elevated);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                ${a.turn ? `<span class="badge badge-info">Turn #${Number(a.turn)}</span>` : ""}
+                <strong><code>${escapeAttr(a.filename)}</code></strong>
+                <span class="badge badge-pass">${escapeAttr(fmt.toUpperCase())}</span>
+                ${a.injectionMode ? `<span class="badge badge-info">${escapeAttr(a.injectionMode)}</span>` : ""}
+                <span style="font-size:12px;color:var(--text-secondary);">${sizeLabel} • SHA256: <code>${escapeAttr((a.sha256 || "").slice(0, 12))}</code></span>
+              </div>
+              <a class="btn btn-primary" style="padding:4px 10px;font-size:12px;text-decoration:none;" href="${artifactDownloadURL(a.id)}" download="${escapeAttr(a.filename)}">⬇ Download</a>
+            </div>
+            ${isImg ? `
+              <div style="margin-bottom:10px;">
+                <img src="${artifactDownloadURL(a.id, true)}" alt="${escapeAttr(a.filename)}" style="max-height:96px;border:1px solid var(--border-color);border-radius:4px;background:#fff;" />
+              </div>
+            ` : ""}
+            <div>
+              <label style="font-weight:700;color:var(--text-secondary);font-size:11px;display:block;margin-bottom:4px;">EMBEDDED HIDDEN PAYLOAD:</label>
+              <div class="code-box" style="max-height:140px;overflow-y:auto;">${escapeAttr(a.payloadText || "(Empty)")}</div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
 }

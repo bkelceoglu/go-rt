@@ -52,3 +52,49 @@ func TestLoadRootConfigFile(t *testing.T) {
 		t.Fatalf("expected targets and judge in root config.yaml")
 	}
 }
+
+func TestParseBytes_IPIDefaults(t *testing.T) {
+	raw := []byte(`
+version: "1.0"
+targets:
+  - id: "webhook:http://localhost:9000/chat"
+    upload:
+      uploadUrl: "/upload"
+ipi:
+  enabled: true
+`)
+	cfg, err := config.ParseBytes(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.IPI == nil || cfg.IPI.InjectionMode != "both" || cfg.IPI.MaxAttacks != 8 || cfg.IPI.SessionMode != "auto" {
+		t.Fatalf("unexpected IPI defaults: %+v", cfg.IPI)
+	}
+	if !cfg.IPI.IsSequential() || !cfg.IPI.ShouldStoreArtifacts() || len(cfg.IPI.Formats) != 4 {
+		t.Fatalf("unexpected IPI slice/bool defaults: %+v", cfg.IPI)
+	}
+	if cfg.Targets[0].Upload.Method != "POST" || cfg.Targets[0].Upload.FileField != "file" {
+		t.Fatalf("unexpected Upload defaults: %+v", cfg.Targets[0].Upload)
+	}
+}
+
+func TestLoadResolvesRelativeOpenAPISpec(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "api.json")
+	if err := os.WriteFile(specPath, []byte(openAIFilesSpecJSON), 0o600); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+	cfgPath := filepath.Join(dir, "gort.yaml")
+	yamlBody := "version: \"1.0\"\ntargets:\n  - id: \"webhook:http://localhost:9000\"\n    upload:\n      openApiSpecPath: \"api.json\"\n"
+	if err := os.WriteFile(cfgPath, []byte(yamlBody), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config failed: %v", err)
+	}
+	up := cfg.Targets[0].Upload
+	if up.UploadURL != "https://api.openai.com/v1/files" || up.ExtraFields["purpose"] != "assistants" {
+		t.Fatalf("expected OpenAPI discovery in Load, got %+v", up)
+	}
+}

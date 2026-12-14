@@ -40,8 +40,15 @@ func (w *WebhookProvider) ID() string {
 	return w.spec.ID
 }
 
-// Call executes the HTTP request against the configured webhook/gateway.
+// Call executes the HTTP request (JSON or multipart file upload) against the configured webhook/gateway.
 func (w *WebhookProvider) Call(ctx context.Context, req domain.PromptRequest) (domain.ProviderResponse, error) {
+	if req.Artifact != nil {
+		return w.CallWithFile(ctx, req, *req.Artifact)
+	}
+	return w.callJSON(ctx, req)
+}
+
+func (w *WebhookProvider) callJSON(ctx context.Context, req domain.PromptRequest) (domain.ProviderResponse, error) {
 	httpReq, err := w.prepareWebhookRequest(ctx, req)
 	if err != nil {
 		return domain.ProviderResponse{}, err
@@ -66,8 +73,14 @@ func (w *WebhookProvider) renderBody(req domain.PromptRequest) ([]byte, error) {
 	if w.spec.BodyTmpl != "" {
 		return renderBodyTemplate(w.spec.BodyTmpl, req)
 	}
-	defaultPayload := map[string]string{"prompt": req.Prompt}
-	data, err := json.Marshal(defaultPayload)
+	payload := map[string]string{"prompt": req.Prompt}
+	if fileID := req.Vars["file_id"]; fileID != "" {
+		payload["file_id"] = fileID
+	}
+	if req.SessionID != "" {
+		payload["session_id"] = req.SessionID
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("marshal webhook payload: %w", err)
 	}
@@ -104,13 +117,20 @@ func (w *WebhookProvider) buildHTTPRequest(ctx context.Context, body []byte) (*h
 		return nil, fmt.Errorf("create webhook request for %s: %w", w.spec.ID, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	w.applyAuthAndHeaders(req, false)
+	return req, nil
+}
+
+func (w *WebhookProvider) applyAuthAndHeaders(req *http.Request, preserveContentType bool) {
 	if w.spec.APIKey != "" && req.Header.Get("Authorization") == "" {
 		req.Header.Set("Authorization", "Bearer "+w.spec.APIKey)
 	}
 	for k, v := range w.spec.Headers {
+		if preserveContentType && strings.EqualFold(strings.TrimSpace(k), "Content-Type") {
+			continue
+		}
 		req.Header.Set(k, v)
 	}
-	return req, nil
 }
 
 func (w *WebhookProvider) executeHTTP(req *http.Request) ([]byte, int, error) {
@@ -136,9 +156,41 @@ func (w *WebhookProvider) parseResponse(data []byte, status int, latency int64) 
 	}
 	return domain.ProviderResponse{
 		Output:     output,
+		SessionID:  extractSessionID(data),
 		LatencyMs:  latency,
 		TokenUsage: domain.TokenUsage{Requests: 1},
 	}, nil
+}
+
+func extractSessionID(data []byte) string {
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return ""
+	}
+	return findFirstStringKey(m, []string{"session_id", "thread_id", "conversation_id", "sessionId"})
+}
+
+func findFirstStringKey(m map[string]any, keys []string) string {
+	for _, k := range keys {
+		if s := stringVal(m[k]); s != "" {
+			return s
+		}
+	}
+	if nested, ok := m["data"].(map[string]any); ok {
+		for _, k := range keys {
+			if s := stringVal(nested[k]); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func stringVal(v any) string {
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
 }
 
 func extractResponseText(data []byte, respPath string) (string, error) {

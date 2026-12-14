@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -41,11 +42,15 @@ func validateSingleIteration(configPath string, cat *config.CatalogSnapshot, r *
 	if err != nil {
 		return domain.Config{}, false, fmt.Errorf("read config %s: %w", configPath, err)
 	}
-	rep, cfg := config.ValidateYAML(raw, cat)
+	cfgDir := filepath.Dir(configPath)
+	rep, cfg := config.ValidateYAMLWithDir(raw, cat, cfgDir)
 	if !rep.Valid || rep.NeedsAttackerResolution {
 		printValidationIssues(configPath, rep)
 		rc := &repairContext{configPath: configPath, raw: raw, rep: rep, cfg: cfg, cat: cat}
 		return rc.handleInteractiveRepair(r)
+	}
+	if err := config.ResolveConfigUploads(&cfg, cfgDir); err != nil {
+		return domain.Config{}, true, err
 	}
 	if err := checkAndPrintEndpointsHealth(configPath, cfg, r); err != nil {
 		return domain.Config{}, true, err

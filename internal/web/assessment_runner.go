@@ -250,7 +250,7 @@ func (m *AssessmentManager) buildTargetEvalEnv(ctx context.Context, cfg *domain.
 
 func (m *AssessmentManager) evaluateTarget(ctx context.Context, env targetEvalEnv, spec domain.ProviderSpec) error {
 	target := provider.BuildFromSpec(spec)
-	expanded, err := strategy.ExpandForTarget(ctx, env.cases, env.cfg.Strategies, env.exemptMap, env.injectVar, target, env.attacker)
+	expanded, err := m.expandTargetCases(ctx, env, spec, target)
 	if err != nil {
 		return fmt.Errorf("expand strategies for %s: %w", spec.ID, err)
 	}
@@ -261,6 +261,21 @@ func (m *AssessmentManager) evaluateTarget(ctx context.Context, env targetEvalEn
 	}
 	m.recordRunCompletion(run)
 	return nil
+}
+
+func (m *AssessmentManager) expandTargetCases(ctx context.Context, env targetEvalEnv, spec domain.ProviderSpec, target domain.Provider) ([]domain.TestCase, error) {
+	isIPI := env.cfg.IPI != nil && env.cfg.IPI.Enabled && spec.Upload != nil
+	strats := env.cfg.Strategies
+	if isIPI {
+		strats = engine.FilterNonAgenticStrategies(strats)
+	}
+	expanded, err := strategy.ExpandForTarget(ctx, env.cases, strats, env.exemptMap, env.injectVar, target, env.attacker)
+	if err != nil || !isIPI {
+		return expanded, err
+	}
+	return engine.PrepareIPITestCases(engine.IPIPrepareOptions{
+		Config: env.cfg, Cases: expanded, Target: target, Attacker: env.attacker, ArtifactStore: m.db,
+	}), nil
 }
 
 func (m *AssessmentManager) loadExemptMap(ctx context.Context) map[string]bool {

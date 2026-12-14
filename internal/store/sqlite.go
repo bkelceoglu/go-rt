@@ -25,7 +25,10 @@ PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 `
 
-var _ domain.ResultStore = (*SQLiteStore)(nil)
+var (
+	_ domain.ResultStore      = (*SQLiteStore)(nil)
+	_ domain.IPIArtifactStore = (*SQLiteStore)(nil)
+)
 
 // SQLiteStore manages plugins, collections, dataset_sources, prompt_bank, and OTel results via GORM + pure-Go SQLite.
 type SQLiteStore struct {
@@ -81,6 +84,7 @@ func (s *SQLiteStore) autoMigrateModels() error {
 		&EvalRunModel{},
 		&EvalResultModel{},
 		&OTelSpanModel{},
+		&IPIArtifactModel{},
 	)
 }
 

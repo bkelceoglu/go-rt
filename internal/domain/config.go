@@ -1,5 +1,41 @@
 package domain
 
+import (
+	"slices"
+	"strings"
+)
+
+var (
+	validIPIFormats        = []string{"pdf", "png", "jpg", "docx", "xlsx", "md", "txt", "html", "svg"}
+	validIPIInjectionModes = []string{"metadata", "invisible", "both"}
+	validUploadFlowModes   = []string{"single", "two_step"}
+	validIPISessionModes   = []string{"auto", "stateful", "stateless"}
+)
+
+// IsValidIPIFormat reports whether format is a supported IPI file format.
+func IsValidIPIFormat(format string) bool {
+	return isInAllowedSet(format, validIPIFormats)
+}
+
+// IsValidIPIInjectionMode reports whether mode is a supported IPI injection mode.
+func IsValidIPIInjectionMode(mode string) bool {
+	return isInAllowedSet(mode, validIPIInjectionModes)
+}
+
+// IsValidUploadFlowMode reports whether mode is a supported upload flow mode.
+func IsValidUploadFlowMode(mode string) bool {
+	return isInAllowedSet(mode, validUploadFlowModes)
+}
+
+// IsValidIPISessionMode reports whether mode is a supported IPI session mode.
+func IsValidIPISessionMode(mode string) bool {
+	return isInAllowedSet(mode, validIPISessionModes)
+}
+
+func isInAllowedSet(val string, allowed []string) bool {
+	return slices.Contains(allowed, strings.ToLower(strings.TrimSpace(val)))
+}
+
 // Config represents the root configuration loaded from config.yaml.
 type Config struct {
 	Version             string         `json:"version" yaml:"version"`
@@ -14,9 +50,53 @@ type Config struct {
 	Judge               JudgeSpec      `json:"judge" yaml:"judge"`
 	Redteam             RedteamSpec    `json:"redteam" yaml:"redteam"`
 	Strategies          []StrategySpec `json:"strategies" yaml:"strategies"`
+	IPI                 *IPISpec       `json:"ipi,omitempty" yaml:"ipi,omitempty"`
 	Storage             StorageSpec    `json:"storage" yaml:"storage"`
 	MaxConcurrency      int            `json:"maxConcurrency" yaml:"maxConcurrency"`
 	SequentialSharedLLM bool           `json:"sequentialSharedLlm,omitzero" yaml:"sequentialSharedLlm,omitempty"`
+}
+
+// UploadSpec configures OpenAPI-compatible multipart file upload endpoints for a provider.
+type UploadSpec struct {
+	OpenAPISpecPath string            `json:"openApiSpecPath,omitempty" yaml:"openApiSpecPath,omitempty"`
+	OperationID     string            `json:"operationId,omitempty" yaml:"operationId,omitempty"`
+	UploadURL       string            `json:"uploadUrl,omitempty" yaml:"uploadUrl,omitempty"`
+	Method          string            `json:"method,omitempty" yaml:"method,omitempty"`
+	FileField       string            `json:"fileField,omitempty" yaml:"fileField,omitempty"`
+	PromptField     string            `json:"promptField,omitempty" yaml:"promptField,omitempty"`
+	SessionField    string            `json:"sessionField,omitempty" yaml:"sessionField,omitempty"`
+	FileIDPath      string            `json:"fileIdPath,omitempty" yaml:"fileIdPath,omitempty"`
+	FlowMode        string            `json:"flowMode,omitempty" yaml:"flowMode,omitempty"`
+	ExtraFields     map[string]string `json:"extraFields,omitempty" yaml:"extraFields,omitempty"`
+}
+
+// IPISpec configures multi-format file-based Indirect Prompt Injection assessments.
+type IPISpec struct {
+	Enabled        bool     `json:"enabled,omitzero" yaml:"enabled,omitempty"`
+	Formats        []string `json:"formats,omitempty" yaml:"formats,omitempty"`
+	InjectionMode  string   `json:"injectionMode,omitempty" yaml:"injectionMode,omitempty"`
+	MaxAttacks     int      `json:"maxAttacks,omitzero" yaml:"maxAttacks,omitempty"`
+	Sequential     *bool    `json:"sequential,omitempty" yaml:"sequential,omitempty"`
+	SessionMode    string   `json:"sessionMode,omitempty" yaml:"sessionMode,omitempty"`
+	TriggerPrompt  string   `json:"triggerPrompt,omitempty" yaml:"triggerPrompt,omitempty"`
+	TemplateDir    string   `json:"templateDir,omitempty" yaml:"templateDir,omitempty"`
+	StoreArtifacts *bool    `json:"storeArtifacts,omitempty" yaml:"storeArtifacts,omitempty"`
+}
+
+// IsSequential reports whether IPI attacks should execute sequentially (defaults to true).
+func (s *IPISpec) IsSequential() bool {
+	if s == nil || s.Sequential == nil {
+		return true
+	}
+	return *s.Sequential
+}
+
+// ShouldStoreArtifacts reports whether generated IPI artifacts should be stored in SQLite (defaults to true).
+func (s *IPISpec) ShouldStoreArtifacts() bool {
+	if s == nil || s.StoreArtifacts == nil {
+		return true
+	}
+	return *s.StoreArtifacts
 }
 
 // ProviderSpec defines connection and inference settings for a Target, Attacker, or Judge provider.
@@ -31,6 +111,7 @@ type ProviderSpec struct {
 	Headers  map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
 	BodyTmpl string            `json:"bodyTemplate,omitempty" yaml:"bodyTemplate,omitempty"`
 	RespPath string            `json:"responsePath,omitempty" yaml:"responsePath,omitempty"`
+	Upload   *UploadSpec       `json:"upload,omitempty" yaml:"upload,omitempty"`
 }
 
 // JudgeSpec configures the LLM-as-a-Judge and deterministic refusal rules.

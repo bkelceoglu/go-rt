@@ -15,6 +15,7 @@ type ExecutiveReportData struct {
 	Run              *domain.EvalRun       `json:"run,omitempty"`
 	Stats            domain.DashboardStats `json:"stats"`
 	CriticalFindings []domain.EvalResult   `json:"criticalFindings"`
+	IPIArtifacts     []domain.IPIArtifact  `json:"ipiArtifacts"`
 	RecentRuns       []domain.EvalRun      `json:"recentRuns"`
 }
 
@@ -37,12 +38,14 @@ func (s *Server) buildExecutiveReportData(ctx context.Context, evalID string) (*
 	recentRuns := ensureNonNilSlice(runs)
 	targetRun := s.resolveTargetRun(ctx, evalID, stats.SelectedEvalID, recentRuns)
 	findings := s.loadReportCriticalFindings(ctx, targetRun, evalID)
+	artifacts := s.loadReportIPIArtifacts(ctx, targetRun, evalID)
 
 	return &ExecutiveReportData{
 		Scope:            stats.Scope,
 		Run:              targetRun,
 		Stats:            *stats,
 		CriticalFindings: findings,
+		IPIArtifacts:     artifacts,
 		RecentRuns:       recentRuns,
 	}, nil
 }
@@ -68,13 +71,16 @@ func isExplicitRunID(evalID string) bool {
 	return evalID != "" && evalID != "all" && evalID != "latest"
 }
 
-func (s *Server) loadReportCriticalFindings(ctx context.Context, run *domain.EvalRun, evalID string) []domain.EvalResult {
-	var queryEvalID string
+func resolveReportEvalID(run *domain.EvalRun, evalID string) string {
 	if evalID != "all" && run != nil {
-		queryEvalID = run.EvalID
+		return run.EvalID
 	}
+	return ""
+}
+
+func (s *Server) loadReportCriticalFindings(ctx context.Context, run *domain.EvalRun, evalID string) []domain.EvalResult {
 	filter := domain.ResultFilter{
-		EvalID:     queryEvalID,
+		EvalID:     resolveReportEvalID(run, evalID),
 		FailedOnly: true,
 		Limit:      25,
 	}
@@ -83,4 +89,17 @@ func (s *Server) loadReportCriticalFindings(ctx context.Context, run *domain.Eva
 		return []domain.EvalResult{}
 	}
 	return ensureNonNilSlice(results)
+}
+
+func (s *Server) loadReportIPIArtifacts(ctx context.Context, run *domain.EvalRun, evalID string) []domain.IPIArtifact {
+	filter := domain.IPIArtifactFilter{
+		EvalID:    resolveReportEvalID(run, evalID),
+		Templates: new(false),
+		Limit:     100,
+	}
+	list, err := s.db.ListIPIArtifacts(ctx, filter)
+	if err != nil {
+		return []domain.IPIArtifact{}
+	}
+	return ensureNonNilSlice(list)
 }

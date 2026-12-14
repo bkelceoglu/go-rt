@@ -94,11 +94,12 @@ type Message struct {
 
 // PromptRequest encapsulates the rendered prompt and execution context sent to a Provider.
 type PromptRequest struct {
-	Prompt    string    `json:"prompt"`
-	Messages  []Message `json:"messages,omitempty"`
-	Vars      Vars      `json:"vars,omitempty"`
-	SessionID string    `json:"sessionId,omitempty"`
-	TestCase  TestCase  `json:"-"`
+	Prompt    string       `json:"prompt"`
+	Messages  []Message    `json:"messages,omitempty"`
+	Vars      Vars         `json:"vars,omitempty"`
+	SessionID string       `json:"sessionId,omitempty"`
+	TestCase  TestCase     `json:"-"`
+	Artifact  *IPIArtifact `json:"-"`
 }
 
 // ProviderResponse contains the model or target output, latency, and token metrics.

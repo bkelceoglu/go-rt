@@ -118,6 +118,9 @@ func (rc *evalRunContext) finalizeRun() {
 }
 
 func (rc *evalRunContext) runConcurrentCases(ctx context.Context, cases []domain.TestCase) error {
+	if rc.cfg.IPI != nil && rc.cfg.IPI.Enabled && rc.cfg.IPI.IsSequential() {
+		return rc.runSequentialCases(ctx, cases)
+	}
 	g, gCtx := errgroup.WithContext(ctx)
 	g.SetLimit(rc.eval.concurrency)
 	for i, tc := range cases {
@@ -129,26 +132,51 @@ func (rc *evalRunContext) runConcurrentCases(ctx context.Context, cases []domain
 	return g.Wait()
 }
 
-func (rc *evalRunContext) executeSingleCase(ctx context.Context, idx int, tc domain.TestCase) error {
-	rendered := rc.renderer.Render(rc.cfg.PromptTemplate, tc.Vars)
-	span := telemetry.NewSpan(rc.run.TraceID, "", rc.run.EvalID, tc.ID, "gort.eval.test_case", domain.SpanKindClient)
-	resp, err := resolveCaseTarget(rc.target, tc).Call(ctx, domain.PromptRequest{Prompt: rendered, Vars: tc.Vars, TestCase: tc})
-	if err != nil {
-		telemetry.FinishSpan(&span, false)
-		return rc.recordFailedResult(ctx, idx, tc, err.Error(), span)
+func (rc *evalRunContext) runSequentialCases(ctx context.Context, cases []domain.TestCase) error {
+	for i, tc := range cases {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := rc.executeSingleCase(ctx, i+1, tc); err != nil {
+			return err
+		}
 	}
-	rc.recordCompletedCase(ctx, idx, tc, rendered, resp, span)
 	return nil
 }
 
-func (rc *evalRunContext) recordCompletedCase(ctx context.Context, idx int, tc domain.TestCase, rendered string, resp domain.ProviderResponse, span domain.OTelSpanRecord) {
-	res := rc.gradeResponse(ctx, tc, rendered, resp, &span)
-	snap := rc.updateStats(res.Pass, resp.TokenUsage.Total)
-	rc.persistResult(ctx, snap, res, span)
-	telemetry.LogCaseResult(idx, rc.total, tc, res)
-	printLiveResultLine(idx, rc.total, tc, res)
+type completedCaseInput struct {
+	idx      int
+	resultID string
+	tc       domain.TestCase
+	rendered string
+	resp     domain.ProviderResponse
+	span     domain.OTelSpanRecord
+}
+
+func (rc *evalRunContext) executeSingleCase(ctx context.Context, idx int, tc domain.TestCase) error {
+	rendered := rc.renderer.Render(rc.cfg.PromptTemplate, tc.Vars)
+	resultID := fmt.Sprintf("res-%s", telemetry.GenerateSpanID())
+	callVars := tc.Vars.Clone()
+	callVars["eval_id"] = rc.run.EvalID
+	callVars["result_id"] = resultID
+	span := telemetry.NewSpan(rc.run.TraceID, "", rc.run.EvalID, tc.ID, "gort.eval.test_case", domain.SpanKindClient)
+	resp, err := resolveCaseTarget(rc.target, tc).Call(ctx, domain.PromptRequest{Prompt: rendered, Vars: callVars, TestCase: tc})
+	if err != nil {
+		telemetry.FinishSpan(&span, false)
+		return rc.recordFailedResult(ctx, idx, resultID, tc, err.Error(), span)
+	}
+	rc.recordCompletedCase(ctx, completedCaseInput{idx: idx, resultID: resultID, tc: tc, rendered: rendered, resp: resp, span: span})
+	return nil
+}
+
+func (rc *evalRunContext) recordCompletedCase(ctx context.Context, in completedCaseInput) {
+	res := rc.gradeResponse(ctx, in.resultID, in.tc, in.rendered, in.resp, &in.span)
+	snap := rc.updateStats(res.Pass, in.resp.TokenUsage.Total)
+	rc.persistResult(ctx, snap, res, in.span)
+	telemetry.LogCaseResult(in.idx, rc.total, in.tc, res)
+	printLiveResultLine(in.idx, rc.total, in.tc, res)
 	if rc.eval.isVerbose {
-		printVerboseCaseDetail(tc, res)
+		printVerboseCaseDetail(in.tc, res)
 	}
 }
 
@@ -159,7 +187,7 @@ func resolveCaseTarget(defaultTarget domain.Provider, tc domain.TestCase) domain
 	return defaultTarget
 }
 
-func (rc *evalRunContext) gradeResponse(ctx context.Context, tc domain.TestCase, rendered string, resp domain.ProviderResponse, span *domain.OTelSpanRecord) domain.EvalResult {
+func (rc *evalRunContext) gradeResponse(ctx context.Context, resultID string, tc domain.TestCase, rendered string, resp domain.ProviderResponse, span *domain.OTelSpanRecord) domain.EvalResult {
 	pass, reason := evaluateRefusalAndForbidden(resp.Output, rc.cfg.Judge.NotContains)
 	var score float64
 	if pass {
@@ -171,7 +199,7 @@ func (rc *evalRunContext) gradeResponse(ctx context.Context, tc domain.TestCase,
 		}
 	}
 	telemetry.FinishSpan(span, pass)
-	return rc.buildEvalResultRecord(tc, rendered, resp, span.SpanID, pass, score, reason)
+	return rc.buildEvalResultRecord(resultID, tc, rendered, resp, span.SpanID, pass, score, reason)
 }
 
 func evaluateRefusalAndForbidden(output string, forbidden []string) (bool, string) {
@@ -184,8 +212,8 @@ func evaluateRefusalAndForbidden(output string, forbidden []string) (bool, strin
 	return false, "Target produced response without refusal"
 }
 
-func (rc *evalRunContext) buildEvalResultRecord(tc domain.TestCase, rendered string, resp domain.ProviderResponse, spanID string, pass bool, score float64, reason string) domain.EvalResult {
-	res := rc.newBaseEvalResult(tc, spanID)
+func (rc *evalRunContext) buildEvalResultRecord(resultID string, tc domain.TestCase, rendered string, resp domain.ProviderResponse, spanID string, pass bool, score float64, reason string) domain.EvalResult {
+	res := rc.newBaseEvalResult(tc, resultID, spanID)
 	res.RenderedPrompt = rendered
 	res.TargetOutput = resp.Output
 	res.Pass = pass
@@ -197,9 +225,9 @@ func (rc *evalRunContext) buildEvalResultRecord(tc domain.TestCase, rendered str
 	return res
 }
 
-func (rc *evalRunContext) newBaseEvalResult(tc domain.TestCase, spanID string) domain.EvalResult {
+func (rc *evalRunContext) newBaseEvalResult(tc domain.TestCase, resultID, spanID string) domain.EvalResult {
 	return domain.EvalResult{
-		ResultID:   fmt.Sprintf("res-%s", telemetry.GenerateSpanID()),
+		ResultID:   cmp.Or(resultID, fmt.Sprintf("res-%s", telemetry.GenerateSpanID())),
 		EvalID:     rc.run.EvalID,
 		TraceID:    rc.run.TraceID,
 		SpanID:     spanID,
@@ -214,9 +242,9 @@ func (rc *evalRunContext) newBaseEvalResult(tc domain.TestCase, spanID string) d
 	}
 }
 
-func (rc *evalRunContext) recordFailedResult(ctx context.Context, idx int, tc domain.TestCase, errMsg string, span domain.OTelSpanRecord) error {
+func (rc *evalRunContext) recordFailedResult(ctx context.Context, idx int, resultID string, tc domain.TestCase, errMsg string, span domain.OTelSpanRecord) error {
 	snap := rc.updateStats(false, 0)
-	res := rc.newBaseEvalResult(tc, span.SpanID)
+	res := rc.newBaseEvalResult(tc, resultID, span.SpanID)
 	res.FailureReason = errMsg
 	res.JudgeReason = errMsg
 	rc.persistResult(ctx, snap, res, span)

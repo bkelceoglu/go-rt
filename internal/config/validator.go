@@ -2,9 +2,11 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bkelceoglu/go-rt/internal/domain"
@@ -57,6 +59,11 @@ var attackerRequiredStrategies = map[string]bool{
 
 // ValidateYAML performs full format, structure, and logic validation on raw YAML bytes.
 func ValidateYAML(raw []byte, cat *CatalogSnapshot) (ValidationReport, domain.Config) {
+	return ValidateYAMLWithDir(raw, cat, "")
+}
+
+// ValidateYAMLWithDir performs full validation while resolving relative upload specs against configDir.
+func ValidateYAMLWithDir(raw []byte, cat *CatalogSnapshot, configDir string) (ValidationReport, domain.Config) {
 	report := ValidationReport{Valid: true, Issues: []ValidationIssue{}}
 	expanded := os.ExpandEnv(string(raw))
 	if err := checkStrictYAMLSyntax(expanded); err != nil {
@@ -65,7 +72,7 @@ func ValidateYAML(raw []byte, cat *CatalogSnapshot) (ValidationReport, domain.Co
 	var cfg domain.Config
 	_ = yaml.Unmarshal([]byte(expanded), &cfg)
 	applyDefaults(&cfg)
-	collectStructuralIssues(&report, cfg, cat)
+	collectStructuralIssues(&report, cfg, cat, configDir)
 	collectLogicIssues(&report, cfg)
 	report.Valid = !hasBlockingErrors(report.Issues) && !report.NeedsAttackerResolution
 	return report, cfg
@@ -92,9 +99,11 @@ func buildSyntaxErrorReport(err error) ValidationReport {
 	return ValidationReport{Valid: false, SyntaxError: true, Issues: []ValidationIssue{issue}}
 }
 
-func collectStructuralIssues(rep *ValidationReport, cfg domain.Config, cat *CatalogSnapshot) {
+func collectStructuralIssues(rep *ValidationReport, cfg domain.Config, cat *CatalogSnapshot, configDir string) {
 	checkTargetsStructure(rep, cfg.Targets)
+	checkTargetsUpload(rep, cfg.Targets, configDir)
 	checkJudgeStructure(rep, cfg.Judge)
+	checkIPISpec(rep, cfg.IPI)
 	if cat != nil {
 		checkPluginCatalogRefs(rep, cfg.Redteam.Plugins, cat)
 		checkStrategyCatalogRefs(rep, cfg.Strategies, cat)
@@ -185,6 +194,120 @@ func collectLogicIssues(rep *ValidationReport, cfg domain.Config) {
 		rep.AttackerDependentStrategies = dep
 		rep.Issues = append(rep.Issues, buildMissingAttackerIssue(dep, rep.JudgeID))
 	}
+	checkIPIUploadTargetLogic(rep, cfg)
+}
+
+var allowedUploadMethods = []string{"POST", "PUT", "PATCH"}
+
+func checkTargetsUpload(rep *ValidationReport, targets []domain.ProviderSpec, configDir string) {
+	for i, t := range targets {
+		if t.Upload != nil {
+			checkSingleUpload(rep, i, t.Upload, configDir)
+		}
+	}
+}
+
+func checkSingleUpload(rep *ValidationReport, idx int, u *domain.UploadSpec, configDir string) {
+	prefix := fmt.Sprintf("targets[%d].upload", idx)
+	if strings.TrimSpace(u.UploadURL) == "" && strings.TrimSpace(u.OpenAPISpecPath) == "" {
+		appendIssue(rep, IssueError, "MISSING_UPLOAD_ENDPOINT", prefix,
+			fmt.Sprintf("Target #%d upload config requires either 'uploadUrl' or 'openApiSpecPath'.", idx+1),
+			"Specify 'uploadUrl: \"/v1/files\"' or 'openApiSpecPath: \"openapi.yaml\"'.")
+	}
+	ep := checkUploadOpenAPISpec(rep, prefix, u, configDir)
+	checkUploadMethodAndFlow(rep, prefix, u, ep)
+}
+
+func checkUploadOpenAPISpec(rep *ValidationReport, prefix string, u *domain.UploadSpec, configDir string) OpenAPIUploadEndpoint {
+	if strings.TrimSpace(u.OpenAPISpecPath) == "" {
+		return OpenAPIUploadEndpoint{}
+	}
+	resolved := resolveSpecPath(u.OpenAPISpecPath, configDir)
+	ep, err := DiscoverOpenAPIUpload(resolved, u.OperationID)
+	if err != nil {
+		appendIssue(rep, IssueError, "INVALID_OPENAPI_SPEC", prefix+".openApiSpecPath",
+			fmt.Sprintf("OpenAPI discovery failed: %v", err),
+			"Verify the OpenAPI file path, YAML/JSON syntax, and multipart/form-data definition.")
+		return OpenAPIUploadEndpoint{}
+	}
+	return ep
+}
+
+func checkUploadMethodAndFlow(rep *ValidationReport, prefix string, u *domain.UploadSpec, ep OpenAPIUploadEndpoint) {
+	method := strings.ToUpper(strings.TrimSpace(u.Method))
+	if method != "" && !slices.Contains(allowedUploadMethods, method) {
+		appendIssue(rep, IssueError, "INVALID_UPLOAD_METHOD", prefix+".method",
+			fmt.Sprintf("Unsupported HTTP upload method %q.", u.Method),
+			"Use one of: POST, PUT, PATCH.")
+	}
+	flow := strings.TrimSpace(u.FlowMode)
+	if flow != "" && !domain.IsValidUploadFlowMode(flow) {
+		appendIssue(rep, IssueError, "INVALID_UPLOAD_FLOW_MODE", prefix+".flowMode",
+			fmt.Sprintf("Unsupported upload flowMode %q.", u.FlowMode),
+			"Use 'single' or 'two_step'.")
+	}
+	effectivePrompt := cmp.Or(strings.TrimSpace(u.PromptField), ep.PromptField)
+	if strings.EqualFold(flow, "single") && effectivePrompt == "" {
+		appendIssue(rep, IssueWarning, "MISSING_UPLOAD_PROMPT_FIELD", prefix+".promptField",
+			"Upload flowMode is 'single' without a 'promptField'; prompt text may not be sent with the file.",
+			"Set 'promptField' (e.g., 'prompt') or switch 'flowMode' to 'two_step'.")
+	}
+}
+
+func checkIPISpec(rep *ValidationReport, ipi *domain.IPISpec) {
+	if ipi == nil || !ipi.Enabled {
+		return
+	}
+	checkIPIFormats(rep, ipi.Formats)
+	if !domain.IsValidIPIInjectionMode(ipi.InjectionMode) {
+		appendIssue(rep, IssueError, "INVALID_IPI_INJECTION_MODE", "ipi.injectionMode",
+			fmt.Sprintf("Unsupported IPI injectionMode %q.", ipi.InjectionMode),
+			"Use 'metadata', 'invisible', or 'both'.")
+	}
+	if !domain.IsValidIPISessionMode(ipi.SessionMode) {
+		appendIssue(rep, IssueError, "INVALID_IPI_SESSION_MODE", "ipi.sessionMode",
+			fmt.Sprintf("Unsupported IPI sessionMode %q.", ipi.SessionMode),
+			"Use 'auto', 'stateful', or 'stateless'.")
+	}
+	if ipi.MaxAttacks < 0 {
+		appendIssue(rep, IssueError, "INVALID_IPI_MAX_ATTACKS", "ipi.maxAttacks",
+			fmt.Sprintf("ipi.maxAttacks (%d) cannot be negative.", ipi.MaxAttacks),
+			"Set 'ipi.maxAttacks' to a positive integer (e.g., 8).")
+	}
+}
+
+func checkIPIFormats(rep *ValidationReport, formats []string) {
+	for i, f := range formats {
+		if !domain.IsValidIPIFormat(f) {
+			appendIssue(rep, IssueError, "INVALID_IPI_FORMAT", fmt.Sprintf("ipi.formats[%d]", i),
+				fmt.Sprintf("Unsupported IPI file format %q.", f),
+				"Supported formats: pdf, png, jpg, docx, xlsx, md, txt, html, svg.")
+		}
+	}
+}
+
+func checkIPIUploadTargetLogic(rep *ValidationReport, cfg domain.Config) {
+	if cfg.IPI == nil || !cfg.IPI.Enabled {
+		return
+	}
+	hasUpload := slices.ContainsFunc(cfg.Targets, func(t domain.ProviderSpec) bool {
+		return t.Upload != nil
+	})
+	if !hasUpload {
+		appendIssue(rep, IssueError, "MISSING_IPI_UPLOAD_TARGET", "targets",
+			"IPI mode is enabled, but no target has an 'upload' endpoint configured.",
+			"Add 'upload:' (with 'uploadUrl' or 'openApiSpecPath') under at least one target.")
+	}
+}
+
+func appendIssue(rep *ValidationReport, sev IssueSeverity, code, field, msg, sug string) {
+	rep.Issues = append(rep.Issues, ValidationIssue{
+		Severity:   sev,
+		Code:       code,
+		Field:      field,
+		Message:    msg,
+		Suggestion: sug,
+	})
 }
 
 func buildMissingAttackerIssue(dep []string, judgeID string) ValidationIssue {

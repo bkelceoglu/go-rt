@@ -73,8 +73,15 @@ func waitForServerShutdown(ctx context.Context, srv *http.Server, errCh <-chan e
 func (s *Server) registerRoutes() {
 	s.registerRunRoutes()
 	s.registerCatalogAndConfigRoutes()
+	s.registerIPIRoutes()
 	s.registerAssessmentAndReportRoutes()
 	s.registerStaticSubtree()
+}
+
+func (s *Server) registerIPIRoutes() {
+	s.mux.HandleFunc("GET /api/ipi/artifacts", s.handleListIPIArtifacts)
+	s.mux.HandleFunc("GET /api/ipi/artifacts/{id}/download", s.handleDownloadIPIArtifact)
+	s.mux.HandleFunc("POST /api/ipi/openapi/discover", s.handleDiscoverOpenAPIUpload)
 }
 
 func (s *Server) registerRunRoutes() {

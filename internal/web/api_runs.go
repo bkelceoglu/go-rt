@@ -61,9 +61,11 @@ func (s *Server) handleGetResultDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spans, _ := s.db.GetSpansByTrace(r.Context(), result.TraceID)
+	artifacts, _ := s.db.ListIPIArtifacts(r.Context(), domain.IPIArtifactFilter{ResultID: result.ResultID})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"result": result,
-		"spans":  ensureNonNilSlice(spans),
+		"result":    result,
+		"spans":     ensureNonNilSlice(spans),
+		"artifacts": ensureNonNilSlice(artifacts),
 	})
 }
 

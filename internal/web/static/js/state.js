@@ -122,12 +122,36 @@ export function estimateTotalTestCases(cfg) {
     seeds += p.numTests > 0 ? p.numTests : defaultNum;
   }
   const mult = Math.max(1, stratCount);
-  const total = seeds === 0 ? 0 : (stratCount === 0 ? seeds : seeds * mult);
+  let total = seeds === 0 ? 0 : (stratCount === 0 ? seeds : seeds * mult);
+  if (cfg.ipi?.enabled && cfg.ipi?.maxAttacks > 0 && (seeds > 0 || (cfg.datasets || []).length > 0)) {
+    total = Number(cfg.ipi.maxAttacks);
+  }
   return { seeds, strategies: stratCount, total };
 }
 
 function yamlStr(val) {
   return JSON.stringify(String(val ?? ""));
+}
+
+function serializeUploadBlock(u, indent) {
+  if (!u || (!u.uploadUrl && !u.openApiSpecPath)) return [];
+  const sub = `${indent}  `;
+  const out = [`${indent}upload:`];
+  if (u.openApiSpecPath) out.push(`${sub}openApiSpecPath: ${yamlStr(u.openApiSpecPath)}`);
+  if (u.operationId) out.push(`${sub}operationId: ${yamlStr(u.operationId)}`);
+  if (u.uploadUrl) out.push(`${sub}uploadUrl: ${yamlStr(u.uploadUrl)}`);
+  if (u.method) out.push(`${sub}method: ${yamlStr(u.method)}`);
+  if (u.fileField) out.push(`${sub}fileField: ${yamlStr(u.fileField)}`);
+  if (u.promptField) out.push(`${sub}promptField: ${yamlStr(u.promptField)}`);
+  if (u.sessionField) out.push(`${sub}sessionField: ${yamlStr(u.sessionField)}`);
+  if (u.fileIdPath) out.push(`${sub}fileIdPath: ${yamlStr(u.fileIdPath)}`);
+  if (u.flowMode) out.push(`${sub}flowMode: ${yamlStr(u.flowMode)}`);
+  const extraKeys = u.extraFields ? Object.keys(u.extraFields).sort() : [];
+  if (extraKeys.length > 0) {
+    out.push(`${sub}extraFields:`);
+    extraKeys.forEach((k) => out.push(`${sub}  ${yamlStr(k)}: ${yamlStr(u.extraFields[k])}`));
+  }
+  return out;
 }
 
 function serializeProviderBlock(p, indent = "  ") {
@@ -140,6 +164,7 @@ function serializeProviderBlock(p, indent = "  ") {
   if (p.think === true || p.think === false) lines.push(`${indent}think: ${p.think}`);
   if (p.bodyTemplate) lines.push(`${indent}bodyTemplate: ${yamlStr(p.bodyTemplate)}`);
   if (p.responsePath) lines.push(`${indent}responsePath: ${yamlStr(p.responsePath)}`);
+  lines.push(...serializeUploadBlock(p.upload, indent));
   return lines.join("\n");
 }
 
@@ -214,6 +239,18 @@ export function serializeConfigToYAML(cfg) {
     });
   } else {
     lines.push("", "strategies: []");
+  }
+
+  if (cfg.ipi && cfg.ipi.enabled) {
+    lines.push("", "ipi:", "  enabled: true");
+    const fmts = cfg.ipi.formats?.length ? cfg.ipi.formats : ["pdf", "png", "docx", "xlsx"];
+    lines.push(`  formats: [${fmts.map((f) => yamlStr(f)).join(", ")}]`);
+    lines.push(`  injectionMode: ${yamlStr(cfg.ipi.injectionMode || "both")}`);
+    lines.push(`  maxAttacks: ${Number(cfg.ipi.maxAttacks || 8)}`);
+    lines.push(`  sequential: ${cfg.ipi.sequential !== false}`);
+    lines.push(`  sessionMode: ${yamlStr(cfg.ipi.sessionMode || "auto")}`);
+    if (cfg.ipi.triggerPrompt) lines.push(`  triggerPrompt: ${yamlStr(cfg.ipi.triggerPrompt)}`);
+    lines.push(`  storeArtifacts: ${cfg.ipi.storeArtifacts !== false}`);
   }
 
   lines.push("", "storage:", `  sqlitePath: ${yamlStr(cfg.storage?.sqlitePath || ".gort/gort.db")}`);

@@ -20,10 +20,15 @@ coverage.txt
 .env
 .env.*
 
-# Generated Reports, PDFs, Internal Docs & Local Scratch Backups
+# Generated Reports, Documents, Internal Docs & Local Scratch Backups
 *.pdf
+*.docx
+*.xlsx
 backup/
 docs/
+GEMINI.md
+AGENTS.md
+.agents/
 
 # OS & IDE Files
 .DS_Store

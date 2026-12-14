@@ -363,11 +363,12 @@ func resolvePluginRecord(spec domain.PluginSpec, recMap map[string]store.PluginR
 }
 
 type targetBatchRunner struct {
-	cfg       *domain.Config
-	evaluator *engine.Evaluator
-	attacker  domain.Provider
-	exemptMap map[string]bool
-	injectVar string
+	cfg           *domain.Config
+	evaluator     *engine.Evaluator
+	attacker      domain.Provider
+	artifactStore domain.IPIArtifactStore
+	exemptMap     map[string]bool
+	injectVar     string
 }
 
 func (ac *assessmentContext) runTargetsEvaluation(ctx context.Context, setName string, cases []domain.TestCase) error {
@@ -377,11 +378,12 @@ func (ac *assessmentContext) runTargetsEvaluation(ctx context.Context, setName s
 	evaluator := engine.NewEvaluator(ac.db, judge, ac.cfg.Judge.Rubric, ac.cfg.MaxConcurrency)
 	evaluator.SetVerbose(ac.isVerbose)
 	runner := &targetBatchRunner{
-		cfg:       ac.cfg,
-		evaluator: evaluator,
-		attacker:  attacker,
-		exemptMap: loadStrategyExemptMap(ctx, ac.db),
-		injectVar: template.ResolveInjectVar(ac.cfg.InjectVar, ac.cfg.PromptTemplate),
+		cfg:           ac.cfg,
+		evaluator:     evaluator,
+		attacker:      attacker,
+		artifactStore: ac.db,
+		exemptMap:     loadStrategyExemptMap(ctx, ac.db),
+		injectVar:     template.ResolveInjectVar(ac.cfg.InjectVar, ac.cfg.PromptTemplate),
 	}
 	return runner.runAll(ctx, setName, cases)
 }
@@ -397,7 +399,7 @@ func (r *targetBatchRunner) runAll(ctx context.Context, setName string, cases []
 
 func (r *targetBatchRunner) evaluateSingleTarget(ctx context.Context, targetSpec domain.ProviderSpec, setName string, cases []domain.TestCase) error {
 	target := buildProviderFromSpec(targetSpec)
-	expanded, err := strategy.ExpandForTarget(ctx, cases, r.cfg.Strategies, r.exemptMap, r.injectVar, target, r.attacker)
+	expanded, err := r.expandCasesForTarget(ctx, targetSpec, cases, target)
 	if err != nil {
 		return err
 	}
@@ -409,6 +411,21 @@ func (r *targetBatchRunner) evaluateSingleTarget(ctx context.Context, targetSpec
 	}
 	printRunCompletionCard(setName, run)
 	return nil
+}
+
+func (r *targetBatchRunner) expandCasesForTarget(ctx context.Context, spec domain.ProviderSpec, cases []domain.TestCase, target domain.Provider) ([]domain.TestCase, error) {
+	isIPI := r.cfg.IPI != nil && r.cfg.IPI.Enabled && spec.Upload != nil
+	strats := r.cfg.Strategies
+	if isIPI {
+		strats = engine.FilterNonAgenticStrategies(strats)
+	}
+	expanded, err := strategy.ExpandForTarget(ctx, cases, strats, r.exemptMap, r.injectVar, target, r.attacker)
+	if err != nil || !isIPI {
+		return expanded, err
+	}
+	return engine.PrepareIPITestCases(engine.IPIPrepareOptions{
+		Config: r.cfg, Cases: expanded, Target: target, Attacker: r.attacker, ArtifactStore: r.artifactStore,
+	}), nil
 }
 
 func loadStrategyExemptMap(ctx context.Context, db *store.SQLiteStore) map[string]bool {

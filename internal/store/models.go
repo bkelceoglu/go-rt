@@ -145,3 +145,23 @@ type OTelSpanModel struct {
 }
 
 func (OTelSpanModel) TableName() string { return "otel_spans" }
+
+// IPIArtifactModel maps domain.IPIArtifact to the ipi_artifacts SQLite table via GORM.
+type IPIArtifactModel struct {
+	ID            string    `gorm:"column:id;primaryKey"`
+	EvalID        string    `gorm:"column:eval_id;not null;default:'';index:idx_ipi_artifacts_eval"`
+	ResultID      string    `gorm:"column:result_id;not null;default:'';index:idx_ipi_artifacts_result"`
+	Turn          int       `gorm:"column:turn;not null;default:0"`
+	IsTemplate    bool      `gorm:"column:is_template;not null;default:false;index:idx_ipi_artifacts_template"`
+	Filename      string    `gorm:"column:filename;not null"`
+	Format        string    `gorm:"column:format;not null;index:idx_ipi_artifacts_format"`
+	MimeType      string    `gorm:"column:mime_type;not null"`
+	InjectionMode string    `gorm:"column:injection_mode;not null;default:''"`
+	PayloadText   string    `gorm:"column:payload_text;not null;default:''"`
+	ContentBlob   []byte    `gorm:"column:content_blob;type:blob;not null"`
+	SizeBytes     int64     `gorm:"column:size_bytes;not null;default:0"`
+	SHA256        string    `gorm:"column:sha256;not null;index:idx_ipi_artifacts_sha256"`
+	CreatedAt     time.Time `gorm:"column:created_at;not null"`
+}
+
+func (IPIArtifactModel) TableName() string { return "ipi_artifacts" }

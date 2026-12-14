@@ -103,9 +103,12 @@ func (s *Server) resolveAndValidateConfig(ctx context.Context, req startAssessme
 		return nil, err
 	}
 	cat := plugin.BuildCatalogSnapshot(ctx, s.db)
-	rep, cfg := config.ValidateYAML(raw, cat)
+	rep, cfg := config.ValidateYAMLWithDir(raw, cat, s.workDir)
 	if !rep.Valid || rep.NeedsAttackerResolution {
 		return nil, formatValidationFailureError(rep)
+	}
+	if err := config.ResolveConfigUploads(&cfg, s.workDir); err != nil {
+		return nil, fmt.Errorf("resolve upload configuration: %w", err)
 	}
 	return &cfg, nil
 }

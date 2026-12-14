@@ -168,3 +168,29 @@ export async function fetchExecutiveReport(evalId = "") {
   if (!res.ok) throw new Error("Failed to load executive report");
   return res.json();
 }
+
+export async function discoverOpenAPIUpload({ specPath = "", rawSpec = "", operationId = "" }) {
+  const res = await fetch("/api/ipi/openapi/discover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ specPath, rawSpec, operationId }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to discover OpenAPI upload endpoint");
+  return data;
+}
+
+export async function fetchIPIArtifacts({ evalId = "", resultId = "", format = "" } = {}) {
+  const params = new URLSearchParams();
+  if (evalId) params.set("evalId", evalId);
+  if (resultId) params.set("resultId", resultId);
+  if (format) params.set("format", format);
+  const q = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`/api/ipi/artifacts${q}`);
+  if (!res.ok) throw new Error("Failed to load IPI artifacts");
+  return res.json();
+}
+
+export function artifactDownloadURL(id, inline = false) {
+  return `/api/ipi/artifacts/${encodeURIComponent(id)}/download${inline ? "?inline=1" : ""}`;
+}
