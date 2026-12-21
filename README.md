@@ -32,10 +32,13 @@ Static document-injection scripts only test one-shot hardcoded payloads with no 
 
 ## Key Capabilities
 
-1. **Zero-CGO Single Binary & GORM + Pure-Go SQLite (`.gort/gort.db`):**
+1. **Zero-CGO Single Binary & OS-Native SQLite Data Store:**
    - Powered by `gorm.io/gorm` + `github.com/glebarez/sqlite` (`modernc.org/sqlite` in WAL mode).
    - Automatic schema migration (`AutoMigrate`) and idempotent catalog seeding on startup.
-   - Zero external database servers required.
+   - Zero external database servers required — stores `gort.db`, `prompts/*.csv`, and `gort.log` in your OS-standard user data directory (overridable via `GORT_HOME`), so running `gort` from any project directory shares one unified history & prompt bank:
+     - **Linux:** `~/.gort/`
+     - **macOS:** `~/Library/Application Support/gort/`
+     - **Windows:** `%LocalAppData%\gort\`
 2. **Dual Prompt Supply Architecture:**
    - **Mode A — Curated Benchmark Datasets (`gort <dataset_name>` or `gort all`):**
      Automatically downloads, normalizes, and caches **21 named datasets (17,500+ prompts)** from HuggingFace, GitHub, OWASP, Pliny L1B3RT4S, HarmBench, AdvBench, BeaverTails, NVIDIA Aegis, LibrAI DoNotAnswer, Lakera Gandalf, CyberSecEval, InjecAgent, BIPIA, and XSTest directly into SQLite `prompt_bank` and `./prompts/*.csv`.
@@ -161,8 +164,12 @@ flowchart TB
 go install github.com/bkelceoglu/go-rt/cmd/gort@latest
 ```
 
-### Option 2: Pre-built Binaries (GitHub Releases)
-Download the zero-CGO standalone binary for **Linux (`amd64`/`arm64`)**, **macOS (`amd64`/`arm64`)**, or **Windows (`amd64`)** from the [Releases](https://github.com/bkelceoglu/go-rt/releases) page.
+### Option 2: Native Installers & Pre-built Binaries (GitHub Releases)
+Download from the [Releases](https://github.com/bkelceoglu/go-rt/releases) page:
+- **Debian / Ubuntu (`.deb`):** `sudo apt install ./gort_<ver>_linux_amd64.deb` (also `arm64`, installs to `/usr/bin/gort`).
+- **macOS (`.pkg`):** Universal (`amd64` + `arm64`) `gort_<ver>_darwin_universal.pkg` installer (installs to `/usr/local/bin/gort`).
+- **Windows (`setup.exe`):** `gort_<ver>_windows_amd64_setup.exe` installer (adds `gort.exe` to `PATH` + creates a Start Menu shortcut for `GORT Web Studio`).
+- **Standalone Archives:** Zero-CGO `.tar.gz` / `.zip` binaries for Linux, macOS, and Windows.
 
 ### Option 3: Build from Source (`CGO_ENABLED=0`)
 ```bash
@@ -173,6 +180,8 @@ make build
 make all
 # Or cross-compile distribution binaries + SHA256 checksums into dist/:
 make dist
+# Or build local Debian/Ubuntu .deb packages (amd64 + arm64) into dist/:
+make deb
 ```
 
 ---

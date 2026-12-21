@@ -1,4 +1,4 @@
-.PHONY: all build dist test test-race lint fmt vet check clean
+.PHONY: all build dist deb test test-race lint fmt vet check clean
 
 BINARY_NAME=gort
 BUILD_DIR=bin
@@ -20,6 +20,11 @@ dist:
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="$(LDFLAGS)" -o $(DIST_DIR)/$(BINARY_NAME)_$(VERSION)_darwin_arm64 ./cmd/gort
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o $(DIST_DIR)/$(BINARY_NAME)_$(VERSION)_windows_amd64.exe ./cmd/gort
 	cd $(DIST_DIR) && sha256sum * > checksums.txt
+
+deb:
+	bash packaging/linux/build_deb.sh "$(VERSION)" amd64
+	bash packaging/linux/build_deb.sh "$(VERSION)" arm64
+	cd $(DIST_DIR) && sha256sum *.deb > deb-checksums.txt
 
 fmt:
 	go fmt ./...

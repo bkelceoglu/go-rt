@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bkelceoglu/go-rt/internal/config"
 	"github.com/bkelceoglu/go-rt/internal/dataset"
 	"github.com/bkelceoglu/go-rt/internal/domain"
 	"github.com/bkelceoglu/go-rt/internal/store"
@@ -32,13 +33,21 @@ var defaultProviderTemplates = []ProviderProtocolTemplate{
 	{Type: "webhook", Label: "Custom HTTP Webhook API", Prefix: "webhook:", DefaultURL: "http://localhost:9000/api/chat", Placeholder: "webhook:http://localhost:9000/api/chat"},
 }
 
+type defaultPathsInfo struct {
+	DataDir    string `json:"dataDir"`
+	SQLitePath string `json:"sqlitePath"`
+	PromptsDir string `json:"promptsDir"`
+	LogPath    string `json:"logPath"`
+}
+
 type catalogResponse struct {
-	Plugins     []store.PluginRecord       `json:"plugins"`
-	Collections map[string][]string        `json:"collections"`
-	Datasets    []store.DatasetSummary     `json:"datasets"`
-	Strategies  []store.StrategyRecord     `json:"strategies"`
-	Providers   []ProviderProtocolTemplate `json:"providers"`
-	LocalModels []string                   `json:"localModels"`
+	Plugins      []store.PluginRecord       `json:"plugins"`
+	Collections  map[string][]string        `json:"collections"`
+	Datasets     []store.DatasetSummary     `json:"datasets"`
+	Strategies   []store.StrategyRecord     `json:"strategies"`
+	Providers    []ProviderProtocolTemplate `json:"providers"`
+	LocalModels  []string                   `json:"localModels"`
+	DefaultPaths defaultPathsInfo           `json:"defaultPaths"`
 }
 
 func (s *Server) handleGetCatalog(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +63,12 @@ func (s *Server) handleGetCatalog(w http.ResponseWriter, r *http.Request) {
 		Strategies:  ensureNonNilSlice(strategies),
 		Providers:   supportedProviderTemplates(),
 		LocalModels: discoverLiveLocalModels(ctx),
+		DefaultPaths: defaultPathsInfo{
+			DataDir:    config.DefaultDataDir(),
+			SQLitePath: config.DefaultSQLitePath(),
+			PromptsDir: config.DefaultPromptsDir(),
+			LogPath:    config.DefaultLogPath(),
+		},
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

@@ -10,7 +10,7 @@ import {
   streamAssessmentLogs,
   fetchLogTail,
 } from "../api.js";
-import { appState, serializeConfigToYAML } from "../state.js";
+import { appState, serializeConfigToYAML, escapeAttr } from "../state.js";
 import { openValidationModal } from "../validator_ui.js";
 
 let logLines = [];
@@ -93,7 +93,7 @@ function buildLiveHTML() {
       <div class="terminal-header">
         <div class="terminal-title">
           <span id="terminal-dot" class="terminal-dot idle"></span>
-          <span>Live Console Stream (.gort/gort.log)</span>
+          <span>Live Console Stream (${escapeAttr(appState.catalog?.defaultPaths?.logPath || "gort.log")})</span>
           <span id="terminal-stream-badge" class="terminal-live-badge hidden">
             <span class="spinner-inline spinner-accent"></span> Attack Active
           </span>

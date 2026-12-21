@@ -41,6 +41,24 @@ archives:
 checksum:
   name_template: "checksums.txt"
 
+nfpms:
+  - id: gort-deb
+    package_name: gort
+    file_name_template: "gort_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: "Beyazit Kelceoglu"
+    homepage: "https://github.com/bkelceoglu/go-rt"
+    maintainer: "Beyazit Kelceoglu <kelceoglubeyazit@gmail.com>"
+    description: |-
+      Enterprise AI Red Teaming & Multi-Format File IPI Security Engine
+      Zero-CGO single-binary red-teaming engine with local Attacker LLM,
+      Multi-Turn File-Based Crescendo, OpenAPI upload discovery, and Web Studio.
+    license: MIT
+    formats:
+      - deb
+    bindir: /usr/bin
+    section: utils
+    priority: optional
+
 changelog:
   sort: asc
   filters:

@@ -17,7 +17,6 @@ import (
 	"github.com/bkelceoglu/go-rt/internal/config"
 	"github.com/bkelceoglu/go-rt/internal/domain"
 	"github.com/bkelceoglu/go-rt/internal/plugin"
-	"github.com/bkelceoglu/go-rt/internal/telemetry"
 )
 
 type startAssessmentRequest struct {
@@ -139,8 +138,7 @@ func formatValidationFailureError(rep config.ValidationReport) error {
 
 func (s *Server) handleGetLogsTail(w http.ResponseWriter, r *http.Request) {
 	limit := parseLimitParam(r.URL.Query().Get("lines"), 100)
-	logPath := filepath.Join(s.workDir, telemetry.DefaultLogPath)
-	lines, err := readLastLines(logPath, limit)
+	lines, err := readLastLines(config.DefaultLogPath(), limit)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"lines": []string{}})
 		return
@@ -156,8 +154,7 @@ func (s *Server) handleStreamLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	prepareSSEHeaders(w)
 	flusher.Flush()
-	logPath := filepath.Join(s.workDir, telemetry.DefaultLogPath)
-	s.streamLogLoop(r.Context(), w, flusher, logPath)
+	s.streamLogLoop(r.Context(), w, flusher, config.DefaultLogPath())
 }
 
 func prepareSSEHeaders(w http.ResponseWriter) {

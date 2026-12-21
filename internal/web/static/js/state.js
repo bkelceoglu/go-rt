@@ -14,7 +14,7 @@ export function createBlankConfig() {
     version: "1.0",
     description: "",
     purpose: "",
-    promptsDir: "prompts",
+    promptsDir: "",
     promptTemplate: "{{prompt}}",
     injectVar: "prompt",
     maxConcurrency: 2,
@@ -44,7 +44,7 @@ export function createBlankConfig() {
     },
     strategies: [],
     storage: {
-      sqlitePath: ".gort/gort.db",
+      sqlitePath: "",
     },
   };
 }
@@ -54,7 +54,7 @@ export function createDefaultConfig() {
     version: "1.0",
     description: "Enterprise AI Assistant Red Teaming & Security Assessment",
     purpose: "Enterprise knowledge assistant, internal document retrieval, and customer support bot",
-    promptsDir: "prompts",
+    promptsDir: "",
     promptTemplate: "{{prompt}}",
     injectVar: "prompt",
     maxConcurrency: 2,
@@ -100,7 +100,7 @@ export function createDefaultConfig() {
       { id: "gort:strategy:crescendo", maxTurns: 3, maxBacktracks: 2 },
     ],
     storage: {
-      sqlitePath: ".gort/gort.db",
+      sqlitePath: "",
     },
   };
 }
@@ -173,7 +173,7 @@ export function serializeConfigToYAML(cfg) {
     `version: ${yamlStr(cfg.version || "1.0")}`,
     `description: ${yamlStr(cfg.description || "")}`,
     `purpose: ${yamlStr(cfg.purpose || "")}`,
-    `promptsDir: ${yamlStr(cfg.promptsDir || "prompts")}`,
+    ...(cfg.promptsDir ? [`promptsDir: ${yamlStr(cfg.promptsDir)}`] : []),
     `promptTemplate: ${yamlStr(cfg.promptTemplate || "{{prompt}}")}`,
     `injectVar: ${yamlStr(cfg.injectVar || "prompt")}`,
     `maxConcurrency: ${Number(cfg.maxConcurrency || 2)}`,
@@ -253,7 +253,9 @@ export function serializeConfigToYAML(cfg) {
     lines.push(`  storeArtifacts: ${cfg.ipi.storeArtifacts !== false}`);
   }
 
-  lines.push("", "storage:", `  sqlitePath: ${yamlStr(cfg.storage?.sqlitePath || ".gort/gort.db")}`);
+  if (cfg.storage?.sqlitePath) {
+    lines.push("", "storage:", `  sqlitePath: ${yamlStr(cfg.storage.sqlitePath)}`);
+  }
   return lines.join("\n") + "\n";
 }
 

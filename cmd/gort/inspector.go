@@ -31,7 +31,7 @@ func inspectDatasetPrompts(db *store.SQLiteStore, selector string) error {
 }
 
 func lookupDatasetSummary(ctx context.Context, db *store.SQLiteStore, selector string) (store.DatasetSummary, error) {
-	_, _ = dataset.ResolveDatasets(ctx, db, defaultPromptsDir, []string{"all"})
+	_, _ = dataset.ResolveDatasets(ctx, db, config.DefaultPromptsDir(), []string{"all"})
 	list, err := db.ListDatasets(ctx)
 	if err != nil {
 		return store.DatasetSummary{}, err
@@ -188,7 +188,7 @@ func printEvalRuns(db *store.SQLiteStore) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\n%s (%d recent runs in .gort/gort.db):\n\n", ui.BoldCyan("GORT Stored Assessment Runs"), len(runs))
+	fmt.Printf("\n%s (%d recent runs in %s):\n\n", ui.BoldCyan("GORT Stored Assessment Runs"), len(runs), config.DefaultSQLitePath())
 	for i, r := range runs {
 		fmt.Printf("  %2d. %s | Pass: %s | Fail: %s | Total: %3d | %6dms | %s\n",
 			i+1, ui.Bold(r.EvalID), ui.BoldGreen(fmt.Sprintf("%3d", r.PassedTests)),

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bkelceoglu/go-rt/internal/config"
 	"github.com/bkelceoglu/go-rt/internal/dataset"
 	"github.com/bkelceoglu/go-rt/internal/domain"
 	"github.com/bkelceoglu/go-rt/internal/engine"
@@ -27,11 +28,6 @@ import (
 
 var version = "0.1.0-dev"
 
-const (
-	defaultPromptsDir = "prompts"
-	defaultSQLitePath = ".gort/gort.db"
-)
-
 func main() {
 	if err := run(os.Args[1:], os.Stdin); err != nil {
 		fmt.Fprintf(os.Stderr, "gort error: %v\n", err)
@@ -44,7 +40,7 @@ func run(args []string, in io.Reader) error {
 	if handleInfoCommand(parsed.Kind) {
 		return nil
 	}
-	db, err := store.OpenSQLite(defaultSQLitePath)
+	db, err := store.OpenSQLite(config.DefaultSQLitePath())
 	if err != nil {
 		return err
 	}
@@ -69,10 +65,10 @@ func handleInfoCommand(kind cliCommandKind) bool {
 }
 
 func bootstrapAndSummarizeDB(db *store.SQLiteStore) error {
-	_ = telemetry.EnableLiveLog(telemetry.DefaultLogPath)
+	_ = telemetry.EnableLiveLog(config.DefaultLogPath())
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if _, err := dataset.EnsureBootstrapped(ctx, db, defaultPromptsDir); err != nil {
+	if _, err := dataset.EnsureBootstrapped(ctx, db, config.DefaultPromptsDir()); err != nil {
 		return err
 	}
 	printDBBootstrapBanner(ctx, db)
@@ -85,7 +81,7 @@ func printDBBootstrapBanner(ctx context.Context, db *store.SQLiteStore) {
 	strats, _ := db.ListStrategies(ctx)
 	sets, _ := db.ListDatasets(ctx)
 	fmt.Printf("%s SQLite DB Ready (%s): %s | %s | %s | %s (%s total prompts)\n",
-		ui.PrefixGort(), ui.Dim(defaultSQLitePath),
+		ui.PrefixGort(), ui.Dim(config.DefaultSQLitePath()),
 		ui.Bold(fmt.Sprintf("%d plugins", len(plugins))),
 		ui.Bold(fmt.Sprintf("%d collections", len(cols))),
 		ui.Bold(fmt.Sprintf("%d strategies", len(strats))),
@@ -187,7 +183,7 @@ func printPluginRows(all []store.PluginRecord) {
 
 func printDatasetCatalog(db *store.SQLiteStore) error {
 	ctx := context.Background()
-	_, _ = dataset.ResolveDatasets(ctx, db, defaultPromptsDir, []string{"all"})
+	_, _ = dataset.ResolveDatasets(ctx, db, config.DefaultPromptsDir(), []string{"all"})
 	list, err := db.ListDatasets(ctx)
 	if err != nil {
 		return err
@@ -207,7 +203,7 @@ func runPullDatasets(db *store.SQLiteStore) error {
 	defer cancel()
 	before := snapshotDatasetCounts(ctx, db)
 	fmt.Printf("%s Pulling & synchronizing remote datasets (GitHub, HuggingFace, Pliny L1B3RT4S, BIPIA, InjecAgent, CyberSecEval)...\n", ui.PrefixGort())
-	if _, err := dataset.PullAll(ctx, db, defaultPromptsDir); err != nil {
+	if _, err := dataset.PullAll(ctx, db, config.DefaultPromptsDir()); err != nil {
 		return err
 	}
 	return printPulledDatasetSummary(ctx, db, before)
@@ -404,7 +400,7 @@ func (r *targetBatchRunner) evaluateSingleTarget(ctx context.Context, targetSpec
 		return err
 	}
 	fmt.Printf("       Target: %s | Test Cases (after strategies): %s | Live Log: %s\n",
-		ui.Bold(target.ID()), ui.BoldGreen(fmt.Sprintf("%d", len(expanded))), ui.Cyan("tail -f "+telemetry.DefaultLogPath))
+		ui.Bold(target.ID()), ui.BoldGreen(fmt.Sprintf("%d", len(expanded))), ui.Cyan("tail -f "+config.DefaultLogPath()))
 	run, err := r.evaluator.ExecuteRun(ctx, r.cfg, expanded, target)
 	if err != nil {
 		return err
@@ -502,7 +498,7 @@ func printRunCompletionCard(setName string, run domain.EvalRun) {
 		ui.BoldRed(fmt.Sprintf("%d", run.FailedTests)),
 		run.TotalTests, run.DurationMs)
 	fmt.Printf("%s TraceID: %s | Stored in SQLite: %s\n",
-		ui.PrefixGort(), ui.Dim(run.TraceID), ui.Dim(".gort/gort.db (eval_runs & eval_results)"))
+		ui.PrefixGort(), ui.Dim(run.TraceID), ui.Dim(config.DefaultSQLitePath()+" (eval_runs & eval_results)"))
 	fmt.Printf("%s\n\n", ui.Dim(sep))
 }
 

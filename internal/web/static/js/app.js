@@ -38,7 +38,7 @@ const ROUTE_META = {
   },
   live: {
     title: "Live Attack Launcher & Real-Time Log Stream",
-    subtitle: "Trigger assessments from the browser and stream .gort/gort.log via SSE (Step 6.3)",
+    subtitle: "Trigger assessments from the browser and stream live gort.log telemetry via SSE (Step 6.3)",
   },
   reports: {
     title: "Executive Audit & Compliance Reports",

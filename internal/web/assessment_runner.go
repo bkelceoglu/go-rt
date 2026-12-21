@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bkelceoglu/go-rt/internal/config"
 	"github.com/bkelceoglu/go-rt/internal/dataset"
 	"github.com/bkelceoglu/go-rt/internal/domain"
 	"github.com/bkelceoglu/go-rt/internal/engine"
@@ -111,7 +111,7 @@ func (m *AssessmentManager) Wait() {
 }
 
 func (m *AssessmentManager) runAssessmentWorkflow(ctx context.Context, gen uint64, cfg *domain.Config, datasetName string) {
-	_ = telemetry.EnableLiveLog(filepath.Join(m.workDir, telemetry.DefaultLogPath))
+	_ = telemetry.EnableLiveLog(config.DefaultLogPath())
 	cases, err := m.resolveTestCases(ctx, cfg, datasetName)
 	if err != nil {
 		m.recordFailure(gen, err)
@@ -160,7 +160,13 @@ func (m *AssessmentManager) loadCasesFromDatasets(ctx context.Context, cfg *doma
 }
 
 func (m *AssessmentManager) resolvePromptsDir(dir string) string {
-	dir = cmp.Or(strings.TrimSpace(dir), "prompts")
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return config.DefaultPromptsDir()
+	}
+	if filepath.IsAbs(dir) {
+		return dir
+	}
 	if !filepath.IsLocal(dir) {
 		dir = filepath.Base(dir)
 	}
